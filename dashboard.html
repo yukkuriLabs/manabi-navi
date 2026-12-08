@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>マイページ | まなびナビ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header class="header">
+  <div class="container header-inner">
+    <a class="brand" href="index.html"><span class="brand-mark">📝</span><span class="site-name">まなびナビ</span></a>
+    <nav class="nav">
+      <a href="index.html#tests">テスト一覧</a>
+      <a href="index.html#flow">ご利用の流れ</a>
+      <a href="index.html#contact">お問い合わせ</a>
+    </nav>
+    <div class="auth-area" id="auth-area"></div>
+  </div>
+</header>
+
+<main class="container section">
+  <h1 style="margin-bottom:4px">マイページ</h1>
+  <p class="muted" id="user-email" style="margin-top:0"></p>
+
+  <h2 style="font-size:20px;margin-top:28px">申込中のテスト</h2>
+  <div class="stack" id="app-list" style="margin-top:12px">
+    <div class="empty">読み込み中…</div>
+  </div>
+
+  <h2 style="font-size:20px;margin-top:36px">採点結果</h2>
+  <div id="score-list" style="margin-top:12px">
+    <div class="empty">読み込み中…</div>
+  </div>
+</main>
+
+<footer class="footer">
+  <div class="container">
+    <p>お問い合わせ: <a data-contact-email href="#">zumiyuuch@gmail.com</a></p>
+    <p class="copyright">© <span data-year></span> <span class="site-name">まなびナビ</span></p>
+  </div>
+</footer>
+
+<script type="module" src="js/dashboard.js"></script>
+</body>
+</html>

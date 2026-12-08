@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ログイン | まなびナビ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header class="header">
+  <div class="container header-inner">
+    <a class="brand" href="index.html"><span class="brand-mark">📝</span><span class="site-name">まなびナビ</span></a>
+    <nav class="nav">
+      <a href="index.html#tests">テスト一覧</a>
+      <a href="index.html#flow">ご利用の流れ</a>
+      <a href="index.html#contact">お問い合わせ</a>
+    </nav>
+    <div class="auth-area" id="auth-area"></div>
+  </div>
+</header>
+
+<main class="auth-wrap">
+  <div class="card auth-card">
+    <h1>ログイン</h1>
+    <p class="muted">申込時に登録したメールアドレスとパスワードでログインします。</p>
+    <form id="login-form">
+      <div class="field" style="margin-bottom:14px">
+        <label for="l-email">メールアドレス</label>
+        <input id="l-email" type="email" required autocomplete="email">
+      </div>
+      <div class="field" style="margin-bottom:14px">
+        <label for="l-password">パスワード</label>
+        <input id="l-password" type="password" required autocomplete="current-password">
+      </div>
+      <div id="login-error" class="alert alert-error hidden" style="margin-bottom:14px"></div>
+      <button class="btn btn-primary" id="login-btn" type="submit" style="width:100%">ログイン</button>
+    </form>
+    <p style="margin-top:16px"><a href="#" id="reset-link">パスワードをお忘れですか？</a></p>
+    <p class="muted">アカウントをお持ちでない方は、テストの詳細ページからの申込時にアカウントが作成されます。</p>
+    <p class="muted"><a href="index.html">← トップへ戻る</a></p>
+  </div>
+</main>
+
+<footer class="footer">
+  <div class="container">
+    <p>お問い合わせ: <a data-contact-email href="#">zumiyuuch@gmail.com</a></p>
+    <p class="copyright">© <span data-year></span> <span class="site-name">まなびナビ</span></p>
+  </div>
+</footer>
+
+<script type="module" src="js/login.js"></script>
+</body>
+</html>

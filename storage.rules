@@ -1,0 +1,18 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // 管理者判定（※ site-config.js の adminEmail と完全一致させてください）
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email != null
+        && request.auth.token.email == 'zumiyuuch@gmail.com';
+    }
+
+    // テストファイル: ログイン者は閲覧可（1回制限はクライアント側で管理）
+    match /tests/{testId}/{fileName} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin();
+    }
+  }
+}

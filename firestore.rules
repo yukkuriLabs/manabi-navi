@@ -1,0 +1,46 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 管理者判定（※ site-config.js の adminEmail と完全一致させてください）
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email != null
+        && request.auth.token.email == 'zumiyuuch@gmail.com';
+    }
+
+    // テスト: 公開中は誰でも閲覧可、書き込みは管理者のみ
+    match /tests/{testId} {
+      allow read: if isAdmin() || resource.data.status == 'published';
+      allow create, update, delete: if isAdmin();
+    }
+
+    // 申込: 本人が自分の申込を作成・閲覧、DL状況のみ更新可
+    match /applications/{appId} {
+      allow create: if request.auth != null
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.downloadStatus == 'none';
+
+      allow read: if isAdmin()
+        || (request.auth != null && resource.data.uid == request.auth.uid);
+
+      allow update: if isAdmin() || (
+        request.auth != null
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.downloadStatus == 'downloaded'
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['downloadStatus', 'downloadedAt'])
+      );
+
+      allow delete: if isAdmin();
+    }
+
+    // 採点結果: 本人が閲覧、書き込みは管理者のみ
+    match /scores/{scoreId} {
+      allow read: if isAdmin()
+        || (request.auth != null && resource.data.uid == request.auth.uid);
+      allow write: if isAdmin();
+    }
+  }
+}

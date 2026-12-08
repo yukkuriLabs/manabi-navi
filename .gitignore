@@ -1,0 +1,11 @@
+# OS / エディタ
+.DS_Store
+Thumbs.db
+
+# 依存関係（このサイトはビルド不要のため通常は発生しません）
+node_modules/
+
+# Firebase CLI（ルールをCLIでデプロイする場合のみ使用）
+.firebase/
+firebase-debug.log
+.firebaserc

@@ -1,0 +1,470 @@
+// 管理ページ: テスト作成・申込承認・採点アップロード
+import {
+  db, storage, isConfigured, requireAdmin, esc, fmtDate, fmtDateTime, toast,
+} from "./app.js";
+import {
+  collection, doc, addDoc, setDoc, updateDoc, deleteDoc,
+  query, where, getDocs, orderBy, serverTimestamp,
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {
+  ref, uploadBytes, getDownloadURL, deleteObject,
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
+
+const $ = (id) => document.getElementById(id);
+
+let tests = [];
+let applications = [];
+let gradingReady = false;
+
+const STATUS = {
+  pending: ["badge-pending", "審査中"],
+  approved: ["badge-approved", "承認済み"],
+  rejected: ["badge-rejected", "見送り"],
+};
+
+function statusBadge(status) {
+  const [cls, label] = STATUS[status] || ["badge-draft", status || "—"];
+  return `<span class="badge ${cls}">${label}</span>`;
+}
+
+function showError(id, message) {
+  const el = $(id);
+  if (!message) {
+    el.classList.add("hidden");
+    return;
+  }
+  el.textContent = message;
+  el.classList.remove("hidden");
+}
+
+/* ================= テスト管理 ================= */
+
+async function loadTests() {
+  const snap = await getDocs(query(collection(db, "tests"), orderBy("createdAt", "desc")));
+  tests = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  renderTestList();
+  fillGradingSelect();
+}
+
+function renderTestList() {
+  const box = $("test-list");
+  if (!tests.length) {
+    box.innerHTML = `<div class="empty">まだテストがありません。上のフォームから作成してください。</div>`;
+    return;
+  }
+  box.innerHTML = tests
+    .map((t) => {
+      const published = t.status === "published";
+      return `
+        <div class="card row" style="margin-bottom:10px;padding:14px 16px">
+          <div style="flex:1;min-width:220px">
+            <div class="row">
+              <strong>${esc(t.title || "無題")}</strong>
+              <span class="badge ${published ? "badge-published" : "badge-draft"}">${published ? "公開中" : "下書き"}</span>
+            </div>
+            <div class="muted">
+              ${esc(t.subject || "—")} / 提出期限: ${t.deadline ? esc(String(t.deadline).replace(/-/g, "/")) : "指定なし"}
+              / 最大 ${t.maxScore || "?"}点 / ${t.fileName ? "ファイルあり" : "ファイルなし"}
+            </div>
+          </div>
+          <button class="btn btn-sm btn-outline" data-toggle="${esc(t.id)}" type="button">${published ? "非公開にする" : "公開する"}</button>
+          <button class="btn btn-sm btn-danger" data-del="${esc(t.id)}" type="button">削除</button>
+        </div>`;
+    })
+    .join("");
+}
+
+$("test-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  showError("test-error", null);
+
+  const title = $("t-title").value.trim();
+  const subject = $("t-subject").value.trim();
+  const description = $("t-desc").value.trim();
+  const deadline = $("t-deadline").value;
+  const maxScore = Number($("t-max").value) || null;
+  const answerMethod = $("t-method").value.trim();
+  const file = $("t-file").files[0];
+  const published = $("t-publish").checked;
+
+  if (!title || !subject || !description) {
+    showError("test-error", "タイトル・科目・説明を入力してください。");
+    return;
+  }
+  if (file && file.size > 50 * 1024 * 1024) {
+    showError("test-error", "ファイルは50MB以下にしてください。");
+    return;
+  }
+  if (file && !/\.(pdf|zip)$/i.test(file.name)) {
+    showError("test-error", "ファイルは PDF または ZIP を選択してください。");
+    return;
+  }
+
+  const btn = $("test-btn");
+  btn.disabled = true;
+  btn.textContent = "作成中…";
+
+  try {
+    const newRef = doc(collection(db, "tests"));
+    let fileName = "";
+    let fileUrl = "";
+    let storagePath = "";
+
+    if (file) {
+      storagePath = `tests/${newRef.id}/${file.name}`;
+      const storageRef = ref(storage, storagePath);
+      await uploadBytes(storageRef, file);
+      fileUrl = await getDownloadURL(storageRef);
+      fileName = file.name;
+    }
+
+    await setDoc(newRef, {
+      title, subject, description,
+      deadline: deadline || "",
+      maxScore,
+      answerMethod,
+      fileName, fileUrl, storagePath,
+      status: published ? "published" : "draft",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    $("test-form").reset();
+    $("t-max").value = "100";
+    $("t-publish").checked = true;
+    toast(published ? "テストを公開しました" : "テストを下書き保存しました");
+    await loadTests();
+  } catch (err) {
+    console.error(err);
+    showError("test-error", "作成に失敗しました: " + (err.message || err));
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "テストを作成";
+  }
+});
+
+$("test-list").addEventListener("click", async (e) => {
+  const toggleBtn = e.target.closest("[data-toggle]");
+  const delBtn = e.target.closest("[data-del]");
+
+  if (toggleBtn) {
+    const t = tests.find((x) => x.id === toggleBtn.dataset.toggle);
+    if (!t) return;
+    const next = t.status === "published" ? "draft" : "published";
+    try {
+      await updateDoc(doc(db, "tests", t.id), { status: next, updatedAt: serverTimestamp() });
+      toast(next === "published" ? "公開しました" : "非公開にしました");
+      await loadTests();
+    } catch (err) {
+      console.error(err);
+      toast("更新に失敗しました");
+    }
+  }
+
+  if (delBtn) {
+    const t = tests.find((x) => x.id === delBtn.dataset.del);
+    if (!t) return;
+    if (!confirm(`「${t.title}」を削除しますか？\n申込・採点データは残ります。`)) return;
+    try {
+      await deleteDoc(doc(db, "tests", t.id));
+      if (t.storagePath) {
+        try { await deleteObject(ref(storage, t.storagePath)); } catch { /* 添付なし */ }
+      }
+      toast("削除しました");
+      await loadTests();
+    } catch (err) {
+      console.error(err);
+      toast("削除に失敗しました");
+    }
+  }
+});
+
+/* ================= 申込管理 ================= */
+
+async function loadApplications() {
+  const snap = await getDocs(query(collection(db, "applications"), orderBy("createdAt", "desc")));
+  applications = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  renderApplications();
+}
+
+function testTitleOf(testId) {
+  const t = tests.find((x) => x.id === testId);
+  return t ? t.title : "（削除されたテスト）";
+}
+
+function renderApplications() {
+  const filter = $("app-filter").value;
+  const apps = filter ? applications.filter((a) => a.status === filter) : applications;
+  $("app-count").textContent = `${apps.length}件`;
+
+  const box = $("app-list");
+  if (!apps.length) {
+    box.innerHTML = `<div class="empty">該当する申込はありません。</div>`;
+    return;
+  }
+
+  box.innerHTML = apps
+    .map((a) => {
+      const actions = [];
+      if (a.status === "pending") {
+        actions.push(`<button class="btn btn-sm btn-success" data-approve="${esc(a.id)}" type="button">承認</button>`);
+        actions.push(`<button class="btn btn-sm btn-danger" data-reject="${esc(a.id)}" type="button">見送り</button>`);
+      } else {
+        actions.push(`<button class="btn btn-sm btn-outline" data-pending="${esc(a.id)}" type="button">審査中に戻す</button>`);
+      }
+      if (a.downloadStatus === "downloaded") {
+        actions.push(`<button class="btn btn-sm btn-outline" data-reset="${esc(a.id)}" type="button">DL解除</button>`);
+      }
+      if (a.email) {
+        const href =
+          `mailto:${a.email}` +
+          `?subject=${encodeURIComponent("【テスト申込について】" + testTitleOf(a.testId))}` +
+          `&body=${encodeURIComponent(` ${a.name} 様\n\nテスト「${testTitleOf(a.testId)}」の申込について…\n`)}`;
+        actions.push(`<a class="btn btn-sm btn-ghost" href="${esc(href)}">メール</a>`);
+      }
+
+      const dl = a.downloadStatus === "downloaded"
+        ? ` <span class="badge badge-downloaded">DL済み</span>`
+        : "";
+
+      return `
+        <div class="card" style="margin-bottom:12px;padding:16px">
+          <div class="row" style="justify-content:space-between">
+            <div>
+              <div class="row">
+                <strong>${esc(a.name || "—")}</strong>
+                <span class="muted">${esc(a.school || "")} ${esc(a.grade || "")}</span>
+                ${statusBadge(a.status)}${dl}
+              </div>
+              <div class="muted" style="margin-top:4px">
+                テスト: ${esc(testTitleOf(a.testId))}<br>
+                メール: ${esc(a.email || "—")} / 申込日: ${fmtDate(a.createdAt)}
+              </div>
+            </div>
+            <div class="row">${actions.join("")}</div>
+          </div>
+        </div>`;
+    })
+    .join("");
+}
+
+async function setAppStatus(id, status) {
+  try {
+    await updateDoc(doc(db, "applications", id), { status, updatedAt: serverTimestamp() });
+    toast(status === "approved" ? "承認しました" : status === "rejected" ? "見送りにしました" : "審査中に戻しました");
+    await loadApplications();
+  } catch (err) {
+    console.error(err);
+    toast("更新に失敗しました");
+  }
+}
+
+$("app-filter").addEventListener("change", renderApplications);
+
+$("app-list").addEventListener("click", async (e) => {
+  const approve = e.target.closest("[data-approve]");
+  const reject = e.target.closest("[data-reject]");
+  const pending = e.target.closest("[data-pending]");
+  const reset = e.target.closest("[data-reset]");
+
+  if (approve) await setAppStatus(approve.dataset.approve, "approved");
+  if (reject) await setAppStatus(reject.dataset.reject, "rejected");
+  if (pending) await setAppStatus(pending.dataset.pending, "pending");
+
+  if (reset) {
+    if (!confirm("ダウンロードを解除しますか？（生徒が再ダウンロードできるようになります）")) return;
+    try {
+      await updateDoc(doc(db, "applications", reset.dataset.reset), {
+        downloadStatus: "none",
+        downloadedAt: null,
+      });
+      toast("ダウンロードを解除しました");
+      await loadApplications();
+    } catch (err) {
+      console.error(err);
+      toast("更新に失敗しました");
+    }
+  }
+});
+
+/* ================= 採点管理 ================= */
+
+function fillGradingSelect() {
+  const select = $("grading-test");
+  const current = select.value;
+  select.innerHTML =
+    `<option value="">選択してください</option>` +
+    tests
+      .map((t) => `<option value="${esc(t.id)}">${esc(t.title || "無題")}（${esc(t.subject || "—")}）</option>`)
+      .join("");
+  if (tests.some((t) => t.id === current)) select.value = current;
+}
+
+async function loadGrading() {
+  const testId = $("grading-test").value;
+  const box = $("grading-body");
+
+  if (!testId) {
+    box.innerHTML = `<div class="empty">テストを選択すると、申込者の一覧が表示されます。</div>`;
+    return;
+  }
+
+  const test = tests.find((t) => t.id === testId);
+  const [appSnap, scoreSnap] = await Promise.all([
+    getDocs(query(collection(db, "applications"), where("testId", "==", testId))),
+    getDocs(query(collection(db, "scores"), where("testId", "==", testId))),
+  ]);
+
+  const apps = appSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  apps.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+  const scores = {};
+  scoreSnap.docs.forEach((d) => {
+    const s = { id: d.id, ...d.data() };
+    scores[s.uid] = s;
+  });
+
+  if (!apps.length) {
+    box.innerHTML = `<div class="empty">このテストへの申込はまだありません。</div>`;
+    return;
+  }
+
+  const max = test && test.maxScore ? test.maxScore : "?";
+  const rows = apps
+    .map((a) => {
+      const s = scores[a.uid];
+      const graded = s && typeof s.score === "number";
+      return `
+        <tr data-row="${esc(a.uid)}">
+          <td>
+            <strong>${esc(a.name || "—")}</strong><br>
+            <span class="muted">${esc(a.school || "")} ${esc(a.grade || "")}</span>
+          </td>
+          <td>${statusBadge(a.status)}${a.downloadStatus === "downloaded" ? ` <span class="badge badge-downloaded">DL済み</span>` : ""}</td>
+          <td>
+            <input class="input-sm" type="number" min="0" step="1" data-score
+              value="${graded ? s.score : ""}" placeholder="/${max}">
+          </td>
+          <td><input class="input-sm" style="min-width:200px" data-comment maxlength="500"
+              value="${esc(s?.comment || "")}" placeholder="コメント（任意）"></td>
+          <td class="muted">${graded ? fmtDateTime(s.gradedAt) : "未採点"}</td>
+          <td><button class="btn btn-sm btn-primary" data-save="${esc(a.uid)}" type="button">保存</button></td>
+        </tr>`;
+    })
+    .join("");
+
+  box.innerHTML = `
+    <p class="muted" style="margin-top:0">「${esc(test ? test.title : "")}」の申込者 ${apps.length}件 ／ 最大 ${max}点</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>申込者</th><th>状態</th><th>得点</th><th>コメント</th><th>採点日</th><th></th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
+}
+
+$("grading-test").addEventListener("change", loadGrading);
+
+$("grading-body").addEventListener("click", async (e) => {
+  const btn = e.target.closest("[data-save]");
+  if (!btn) return;
+
+  const testId = $("grading-test").value;
+  const test = tests.find((t) => t.id === testId);
+  const uid = btn.dataset.save;
+  const app = applications.find((a) => a.uid === uid && a.testId === testId)
+    || applications.find((a) => a.uid === uid);
+  const row = btn.closest("tr");
+  const scoreInput = row.querySelector("[data-score]");
+  const commentInput = row.querySelector("[data-comment]");
+
+  const score = Number(scoreInput.value);
+  if (scoreInput.value === "" || isNaN(score) || score < 0) {
+    toast("得点を入力してください");
+    scoreInput.focus();
+    return;
+  }
+  if (test && test.maxScore && score > test.maxScore) {
+    if (!confirm(`最大点数（${test.maxScore}点）を超えています。このまま保存しますか？`)) return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = "保存中…";
+
+  try {
+    await setDoc(
+      doc(db, "scores", `${testId}_${uid}`),
+      {
+        testId,
+        uid,
+        applicationId: app ? app.id : "",
+        name: app ? app.name || "" : "",
+        school: app ? app.school || "" : "",
+        testTitle: test ? test.title || "" : "",
+        subject: test ? test.subject || "" : "",
+        maxScore: test && test.maxScore ? test.maxScore : null,
+        score,
+        comment: commentInput.value.trim(),
+        gradedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    toast("採点結果を保存しました");
+    await loadGrading();
+  } catch (err) {
+    console.error(err);
+    toast("保存に失敗しました");
+    btn.disabled = false;
+    btn.textContent = "保存";
+  }
+});
+
+/* ================= タブ・起動 ================= */
+
+document.querySelectorAll(".tab").forEach((tab) => {
+  tab.addEventListener("click", () => {
+    document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t === tab));
+    ["tests", "applications", "grading"].forEach((name) => {
+      $(`tab-${name}`).classList.toggle("hidden", name !== tab.dataset.tab);
+    });
+    if (tab.dataset.tab === "applications") loadApplications().catch(console.error);
+    if (tab.dataset.tab === "grading") loadGrading().catch(console.error);
+  });
+});
+
+(async function init() {
+  if (!isConfigured) {
+    $("gate").innerHTML = `<div class="alert alert-error">Firebaseが未設定のため、管理ページは使用できません。READMEのセットアップ手順をご確認ください。</div>`;
+    return;
+  }
+
+  let user;
+  try {
+    user = await requireAdmin();
+  } catch (err) {
+    if (err && err.message === "forbidden") {
+      $("gate").innerHTML = `
+        <div class="alert alert-error">
+          管理者アカウントのみアクセスできます。<br>
+          管理者メール（<code>js/site-config.js</code> の adminEmail）でログインしてください。
+        </div>
+        <p style="margin-top:14px"><a class="btn btn-outline" href="index.html">トップへ戻る</a></p>`;
+    }
+    return; // 未ログイン時はリダイレクト中
+  }
+
+  $("gate").classList.add("hidden");
+  $("admin-app").classList.remove("hidden");
+  $("admin-user").textContent = `ログイン中: ${user.email}`;
+
+  try {
+    await loadTests();
+    gradingReady = true;
+  } catch (err) {
+    console.error(err);
+    $("test-list").innerHTML = `<div class="alert alert-error">読み込みに失敗しました: ${esc(err.message || err)}</div>`;
+  }
+})();

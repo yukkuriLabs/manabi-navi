@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>管理ページ | まなびナビ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header class="header">
+  <div class="container header-inner">
+    <a class="brand" href="index.html"><span class="brand-mark">📝</span><span class="site-name">まなびナビ</span></a>
+    <nav class="nav">
+      <a href="index.html">トップ</a>
+      <a href="dashboard.html">マイページ</a>
+    </nav>
+    <div class="auth-area" id="auth-area"></div>
+  </div>
+</header>
+
+<main class="container section">
+  <div id="gate">
+    <div class="empty">管理者権限を確認しています…</div>
+  </div>
+
+  <div id="admin-app" class="hidden">
+    <h1 style="margin-bottom:4px">管理ページ</h1>
+    <p class="muted" id="admin-user" style="margin-top:0"></p>
+
+    <div class="tabs">
+      <button class="tab active" data-tab="tests" type="button">テスト管理</button>
+      <button class="tab" data-tab="applications" type="button">申込管理</button>
+      <button class="tab" data-tab="grading" type="button">採点管理</button>
+    </div>
+
+    <!-- テスト管理 -->
+    <section id="tab-tests">
+      <div class="card">
+        <h2 style="margin-top:0;font-size:18px">テストを作成</h2>
+        <form id="test-form">
+          <div class="form-grid">
+            <div class="field">
+              <label for="t-subject">科目 *</label>
+              <input id="t-subject" list="subject-list" required maxlength="20" placeholder="例: 数学">
+              <datalist id="subject-list">
+                <option value="国語"></option>
+                <option value="数学"></option>
+                <option value="英語"></option>
+                <option value="理科"></option>
+                <option value="社会"></option>
+              </datalist>
+            </div>
+            <div class="field">
+              <label for="t-title">タイトル *</label>
+              <input id="t-title" required maxlength="80" placeholder="例: 3年生 小テスト①（関数）">
+            </div>
+            <div class="field">
+              <label for="t-deadline">提出期限</label>
+              <input id="t-deadline" type="date">
+            </div>
+            <div class="field">
+              <label for="t-max">最大点数</label>
+              <input id="t-max" type="number" min="1" max="1000" value="100">
+            </div>
+            <div class="field full">
+              <label for="t-desc">説明 *</label>
+              <textarea id="t-desc" required maxlength="2000" placeholder="対象範囲・注意事項など"></textarea>
+            </div>
+            <div class="field full">
+              <label for="t-method">解答の提出方法</label>
+              <textarea id="t-method" maxlength="500" placeholder="例: 解答は写真にして、申込時に登録したメールアドレスから送付してください。"></textarea>
+            </div>
+            <div class="field full">
+              <label for="t-file">テストファイル（PDF / ZIP、50MBまで）</label>
+              <input id="t-file" type="file" accept=".pdf,.zip,application/pdf,application/zip">
+              <span class="hint">生徒は承認後、このファイルを1回だけダウンロードできます。</span>
+            </div>
+            <label class="field full checkbox">
+              <input type="checkbox" id="t-publish" checked>
+              <span>作成と同時に公開する（チェックを外すと下書き保存）</span>
+            </label>
+          </div>
+          <div id="test-error" class="alert alert-error hidden" style="margin-top:14px"></div>
+          <button class="btn btn-primary" id="test-btn" type="submit" style="margin-top:16px">テストを作成</button>
+        </form>
+      </div>
+
+      <h2 style="font-size:18px;margin-top:28px">作成済みのテスト</h2>
+      <div id="test-list" style="margin-top:12px">
+        <div class="empty">読み込み中…</div>
+      </div>
+    </section>
+
+    <!-- 申込管理 -->
+    <section id="tab-applications" class="hidden">
+      <div class="row" style="margin-bottom:14px">
+        <label for="app-filter" style="font-size:14px">絞り込み:</label>
+        <select id="app-filter" style="width:auto">
+          <option value="">すべて</option>
+          <option value="pending">審査中</option>
+          <option value="approved">承認済み</option>
+          <option value="rejected">見送り</option>
+        </select>
+        <span class="muted" id="app-count"></span>
+      </div>
+      <div id="app-list">
+        <div class="empty">読み込み中…</div>
+      </div>
+    </section>
+
+    <!-- 採点管理 -->
+    <section id="tab-grading" class="hidden">
+      <div class="row" style="margin-bottom:14px">
+        <label for="grading-test" style="font-size:14px">テストを選択:</label>
+        <select id="grading-test" style="width:auto;min-width:260px">
+          <option value="">選択してください</option>
+        </select>
+      </div>
+      <div id="grading-body">
+        <div class="empty">テストを選択すると、申込者の一覧が表示されます。</div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer class="footer">
+  <div class="container">
+    <p>お問い合わせ: <a data-contact-email href="#">zumiyuuch@gmail.com</a></p>
+    <p class="copyright">© <span data-year></span> <span class="site-name">まなびナビ</span></p>
+  </div>
+</footer>
+
+<script type="module" src="js/admin.js"></script>
+</body>
+</html>
