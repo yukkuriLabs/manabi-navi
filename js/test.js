@@ -115,7 +115,9 @@ function renderDetail() {
     ? String(test.deadline).replace(/-/g, "/")
     : "指定なし";
   $("d-max").textContent = test.maxScore ? `${test.maxScore}点` : "—";
-  $("d-file").textContent = test.fileName || "—";
+  $("d-file").textContent = test.fileUrl
+    ? "Google Drive（承認後にダウンロード）"
+    : "—";
   $("d-desc").textContent = test.description || "説明はありません。";
   $("d-status").textContent = test.status === "published" ? "" : "（非公開・管理者閲覧中）";
   hide("detail-loading");
@@ -124,7 +126,7 @@ function renderDetail() {
 
 function renderStatus(app) {
   const map = {
-    pending: ["badge-pending", "審査中"],
+    pending: ["badge-pending", "承認待ち"],
     approved: ["badge-approved", "承認済み"],
     rejected: ["badge-rejected", "見送り"],
   };

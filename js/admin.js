@@ -1,14 +1,18 @@
 // 管理ページ: テスト作成・申込承認・採点アップロード
 import {
-  db, storage, isConfigured, requireAdmin, esc, fmtDate, fmtDateTime, toast,
+  db, isConfigured, requireAdmin, esc, fmtDate, fmtDateTime, toast,
 } from "./app.js";
 import {
   collection, doc, addDoc, setDoc, updateDoc, deleteDoc,
   query, where, getDocs, orderBy, serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import {
-  ref, uploadBytes, getDownloadURL, deleteObject,
-} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
+
+/** Google Driveの共有リンクを直接ダウンロードURLに変換（それ以外はそのまま） */
+function toDownloadUrl(url) {
+  const idMatch = url.match(/\/d\/([-\w]{20,})/) || url.match(/[?&]id=([-\w]{20,})/);
+  if (idMatch) return `https://drive.google.com/uc?export=download&id=${idMatch[1]}`;
+  return url;
+}
 
 const $ = (id) => document.getElementById(id);
 
@@ -17,7 +21,7 @@ let applications = [];
 let gradingReady = false;
 
 const STATUS = {
-  pending: ["badge-pending", "審査中"],
+  pending: ["badge-pending", "承認待ち"],
   approved: ["badge-approved", "承認済み"],
   rejected: ["badge-rejected", "見送り"],
 };
@@ -64,7 +68,7 @@ function renderTestList() {
             </div>
             <div class="muted">
               ${esc(t.subject || "—")} / 提出期限: ${t.deadline ? esc(String(t.deadline).replace(/-/g, "/")) : "指定なし"}
-              / 最大 ${t.maxScore || "?"}点 / ${t.fileName ? "ファイルあり" : "ファイルなし"}
+              / 最大 ${t.maxScore || "?"}点 / ${t.fileUrl ? "リンクあり" : "リンクなし"}
             </div>
           </div>
           <button class="btn btn-sm btn-outline" data-toggle="${esc(t.id)}" type="button">${published ? "非公開にする" : "公開する"}</button>
@@ -84,19 +88,15 @@ $("test-form").addEventListener("submit", async (e) => {
   const deadline = $("t-deadline").value;
   const maxScore = Number($("t-max").value) || null;
   const answerMethod = $("t-method").value.trim();
-  const file = $("t-file").files[0];
+  const fileLink = $("t-link").value.trim();
   const published = $("t-publish").checked;
 
   if (!title || !subject || !description) {
     showError("test-error", "タイトル・科目・説明を入力してください。");
     return;
   }
-  if (file && file.size > 50 * 1024 * 1024) {
-    showError("test-error", "ファイルは50MB以下にしてください。");
-    return;
-  }
-  if (file && !/\.(pdf|zip)$/i.test(file.name)) {
-    showError("test-error", "ファイルは PDF または ZIP を選択してください。");
+  if (fileLink && !/^https?:\/\/\S+$/.test(fileLink)) {
+    showError("test-error", "共有リンクのURLの形式が正しくありません。");
     return;
   }
 
@@ -105,25 +105,13 @@ $("test-form").addEventListener("submit", async (e) => {
   btn.textContent = "作成中…";
 
   try {
-    const newRef = doc(collection(db, "tests"));
-    let fileName = "";
-    let fileUrl = "";
-    let storagePath = "";
-
-    if (file) {
-      storagePath = `tests/${newRef.id}/${file.name}`;
-      const storageRef = ref(storage, storagePath);
-      await uploadBytes(storageRef, file);
-      fileUrl = await getDownloadURL(storageRef);
-      fileName = file.name;
-    }
-
-    await setDoc(newRef, {
+    await addDoc(collection(db, "tests"), {
       title, subject, description,
       deadline: deadline || "",
       maxScore,
       answerMethod,
-      fileName, fileUrl, storagePath,
+      fileUrl: fileLink ? toDownloadUrl(fileLink) : "",
+      fileOriginal: fileLink,
       status: published ? "published" : "draft",
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -167,9 +155,6 @@ $("test-list").addEventListener("click", async (e) => {
     if (!confirm(`「${t.title}」を削除しますか？\n申込・採点データは残ります。`)) return;
     try {
       await deleteDoc(doc(db, "tests", t.id));
-      if (t.storagePath) {
-        try { await deleteObject(ref(storage, t.storagePath)); } catch { /* 添付なし */ }
-      }
       toast("削除しました");
       await loadTests();
     } catch (err) {
@@ -210,7 +195,7 @@ function renderApplications() {
         actions.push(`<button class="btn btn-sm btn-success" data-approve="${esc(a.id)}" type="button">承認</button>`);
         actions.push(`<button class="btn btn-sm btn-danger" data-reject="${esc(a.id)}" type="button">見送り</button>`);
       } else {
-        actions.push(`<button class="btn btn-sm btn-outline" data-pending="${esc(a.id)}" type="button">審査中に戻す</button>`);
+        actions.push(`<button class="btn btn-sm btn-outline" data-pending="${esc(a.id)}" type="button">承認待ちに戻す</button>`);
       }
       if (a.downloadStatus === "downloaded") {
         actions.push(`<button class="btn btn-sm btn-outline" data-reset="${esc(a.id)}" type="button">DL解除</button>`);
@@ -251,7 +236,7 @@ function renderApplications() {
 async function setAppStatus(id, status) {
   try {
     await updateDoc(doc(db, "applications", id), { status, updatedAt: serverTimestamp() });
-    toast(status === "approved" ? "承認しました" : status === "rejected" ? "見送りにしました" : "審査中に戻しました");
+    toast(status === "approved" ? "承認しました" : status === "rejected" ? "見送りにしました" : "承認待ちに戻しました");
     await loadApplications();
   } catch (err) {
     console.error(err);

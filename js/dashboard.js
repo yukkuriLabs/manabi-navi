@@ -9,7 +9,7 @@ import {
 const $ = (id) => document.getElementById(id);
 
 const STATUS = {
-  pending: ["badge-pending", "審査中"],
+  pending: ["badge-pending", "承認待ち"],
   approved: ["badge-approved", "承認済み"],
   rejected: ["badge-rejected", "見送り"],
 };
@@ -65,7 +65,7 @@ function renderApps(apps, testMap) {
         } else {
           action = `
             <button class="btn btn-primary" data-dl="${esc(a.id)}" type="button">テストをダウンロード（1回のみ）</button>
-            <p class="hint" style="margin:8px 0 0">ダウンロードは1回だけ可能です。ファイルは大切に保管してください。</p>
+            <p class="hint" style="margin:8px 0 0">クリックすると Google Drive が新しいタブで開きます。ダウンロードは1回だけ可能です。</p>
             <div id="dl-error-${esc(a.id)}" class="alert alert-error hidden" style="margin-top:10px"></div>`;
         }
       }
@@ -128,7 +128,7 @@ function renderScores(scores, testMap) {
     </div>`;
 }
 
-async function doDownload(app, test, apps, testMap) {
+async function doDownload(app, test) {
   const btn = document.querySelector(`[data-dl="${app.id}"]`);
   const errBox = document.getElementById(`dl-error-${app.id}`);
   const fail = (message) => {
@@ -144,28 +144,25 @@ async function doDownload(app, test, apps, testMap) {
 
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "準備中…";
+    btn.textContent = "開いています…";
   }
 
   try {
-    const resp = await fetch(test.fileUrl);
-    if (!resp.ok) throw new Error("HTTP " + resp.status);
-    const blob = await resp.blob();
-    const url = URL.createObjectURL(blob);
+    // Google Driveの共有リンクを新しいタブで開く
     const link = document.createElement("a");
-    link.href = url;
-    link.download = test.fileName || "test.pdf";
+    link.href = test.fileUrl;
+    link.target = "_blank";
+    link.rel = "noopener";
     document.body.appendChild(link);
     link.click();
     link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
 
     await updateDoc(doc(db, "applications", app.id), {
       downloadStatus: "downloaded",
       downloadedAt: serverTimestamp(),
     });
     toast("ダウンロードを開始しました");
-    setTimeout(() => location.reload(), 800);
+    setTimeout(() => location.reload(), 1200);
   } catch (err) {
     console.error(err);
     fail("ダウンロードに失敗しました。時間をおいて再度試すか、管理者にお問い合わせください。");
@@ -210,7 +207,7 @@ async function main() {
     const btn = e.target.closest("[data-dl]");
     if (!btn) return;
     const app = apps.find((a) => a.id === btn.dataset.dl);
-    if (app && testMap[app.testId]) doDownload(app, testMap[app.testId], apps, testMap);
+    if (app && testMap[app.testId]) doDownload(app, testMap[app.testId]);
   });
 }
 

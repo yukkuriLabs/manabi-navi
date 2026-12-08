@@ -75,9 +75,9 @@
               <textarea id="t-method" maxlength="500" placeholder="例: 解答は写真にして、申込時に登録したメールアドレスから送付してください。"></textarea>
             </div>
             <div class="field full">
-              <label for="t-file">テストファイル（PDF / ZIP、50MBまで）</label>
-              <input id="t-file" type="file" accept=".pdf,.zip,application/pdf,application/zip">
-              <span class="hint">生徒は承認後、このファイルを1回だけダウンロードできます。</span>
+              <label for="t-link">テストファイル（Google Driveの共有リンク）</label>
+              <input id="t-link" type="url" inputmode="url" placeholder="https://drive.google.com/file/d/xxxxxxxxx/view?usp=sharing">
+              <span class="hint">① DriveにPDFをアップロード → ②「リンクを知っている全員」で共有 → ③ そのリンクをここに貼り付け。生徒は承認後、このリンクから1回だけダウンロードします。</span>
             </div>
             <label class="field full checkbox">
               <input type="checkbox" id="t-publish" checked>
@@ -101,7 +101,7 @@
         <label for="app-filter" style="font-size:14px">絞り込み:</label>
         <select id="app-filter" style="width:auto">
           <option value="">すべて</option>
-          <option value="pending">審査中</option>
+          <option value="pending">承認待ち</option>
           <option value="approved">承認済み</option>
           <option value="rejected">見送り</option>
         </select>
