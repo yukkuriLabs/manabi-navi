@@ -115,8 +115,9 @@ function renderDetail() {
     ? String(test.deadline).replace(/-/g, "/")
     : "指定なし";
   $("d-max").textContent = test.maxScore ? `${test.maxScore}点` : "—";
-  $("d-file").textContent = test.fileUrl
-    ? "Google Drive（承認後にダウンロード）"
+  const nFiles = test.files && test.files.length ? test.files.length : test.fileUrl ? 1 : 0;
+  $("d-file").textContent = nFiles
+    ? `${nFiles}件（承認後に表示）`
     : "—";
   $("d-desc").textContent = test.description || "説明はありません。";
   $("d-status").textContent = test.status === "published" ? "" : "（非公開・管理者閲覧中）";

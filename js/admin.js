@@ -3,21 +3,17 @@ import {
   db, isConfigured, requireAdmin, esc, fmtDate, fmtDateTime, toast, openLightbox,
 } from "./app.js";
 import {
-  collection, doc, addDoc, setDoc, updateDoc, deleteDoc,
+  collection, doc, addDoc, setDoc, updateDoc, deleteDoc, getDoc,
   query, where, getDocs, orderBy, serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-
-/** Google Driveの共有リンクを直接ダウンロードURLに変換（それ以外はそのまま） */
-function toDownloadUrl(url) {
-  const idMatch = url.match(/\/d\/([-\w]{20,})/) || url.match(/[?&]id=([-\w]{20,})/);
-  if (idMatch) return `https://drive.google.com/uc?export=download&id=${idMatch[1]}`;
-  return url;
-}
 
 const $ = (id) => document.getElementById(id);
 
 let tests = [];
 let applications = [];
+let editingTestId = null;
+
+const MAX_FILE_ROWS = 10;
 let gradingReady = false;
 
 const STATUS = {
@@ -79,15 +75,127 @@ function renderTestList() {
             </div>
             <div class="muted">
               ${esc(t.subject || "—")} / 提出期限: ${t.deadline ? esc(String(t.deadline).replace(/-/g, "/")) : "指定なし"}
-              / 最大 ${t.maxScore || "?"}点 / ${t.fileUrl ? "リンクあり" : "リンクなし"}
+              / 最大 ${t.maxScore || "?"}点 / ファイル ${(t.files && t.files.length) || (t.fileUrl ? 1 : 0)}件
             </div>
           </div>
+          <button class="btn btn-sm btn-outline" data-edit="${esc(t.id)}" type="button">編集</button>
           <button class="btn btn-sm btn-outline" data-toggle="${esc(t.id)}" type="button">${published ? "非公開にする" : "公開する"}</button>
           <button class="btn btn-sm btn-danger" data-del="${esc(t.id)}" type="button">削除</button>
         </div>`;
     })
     .join("");
 }
+
+/* ================= ファイル欄（最大10欄） ================= */
+
+function addFileRow(label = "", url = "") {
+  const rows = $("file-rows");
+  if (rows.children.length >= MAX_FILE_ROWS) {
+    toast(`ファイル欄は最大${MAX_FILE_ROWS}欄です`);
+    return;
+  }
+  const row = document.createElement("div");
+  row.className = "file-row";
+  row.innerHTML = `
+    <input class="file-label" maxlength="40" placeholder="例: 国語 問題用紙" value="${esc(label)}">
+    <input class="file-url" type="url" inputmode="url" placeholder="https://drive.google.com/file/d/..." value="${esc(url)}">
+    <button type="button" class="btn btn-sm btn-danger" data-del-row>削除</button>`;
+  rows.appendChild(row);
+  updateAddFileBtn();
+}
+
+function updateAddFileBtn() {
+  $("add-file-row").disabled = $("file-rows").children.length >= MAX_FILE_ROWS;
+}
+
+function collectFiles() {
+  const files = [];
+  for (const row of $("file-rows").children) {
+    const label = row.querySelector(".file-label").value.trim();
+    const url = row.querySelector(".file-url").value.trim();
+    if (!url) continue;
+    if (!/^https?:\/\/\S+$/.test(url)) {
+      throw new Error("ファイルリンクのURLの形式が正しくない欄があります。");
+    }
+    files.push({ label: label || "ファイル", url });
+  }
+  if (files.length > MAX_FILE_ROWS) {
+    throw new Error(`ファイルは最大${MAX_FILE_ROWS}件です。`);
+  }
+  return files;
+}
+
+function resetTestForm() {
+  editingTestId = null;
+  $("test-form").reset();
+  $("t-max").value = "100";
+  $("t-publish").checked = true;
+  $("file-rows").innerHTML = "";
+  addFileRow();
+  $("test-btn").textContent = "テストを作成";
+  $("test-cancel-edit").classList.add("hidden");
+}
+
+async function saveAnswers(testId, text, image) {
+  await setDoc(
+    doc(db, "answers", testId),
+    { text: text || "", image: image || "", updatedAt: serverTimestamp() },
+    { merge: true }
+  );
+}
+
+/** テスト編集モード: フォームに既存データを読み込む */
+async function startEdit(testId) {
+  const t = tests.find((x) => x.id === testId);
+  if (!t) return;
+
+  editingTestId = testId;
+  $("t-subject").value = t.subject || "";
+  $("t-title").value = t.title || "";
+  $("t-deadline").value = t.deadline || "";
+  $("t-max").value = t.maxScore || 100;
+  $("t-desc").value = t.description || "";
+  $("t-method").value = t.answerMethod || "";
+  $("t-publish").checked = t.status === "published";
+
+  $("file-rows").innerHTML = "";
+  const files =
+    t.files && t.files.length
+      ? t.files
+      : t.fileUrl
+        ? [{ label: "ファイル", url: t.fileOriginal || t.fileUrl }]
+        : [];
+  files.forEach((f) => addFileRow(f.label || "", f.url || ""));
+  if (!files.length) addFileRow();
+
+  $("t-answer-text").value = "";
+  $("t-answer-img").value = "";
+  try {
+    const snap = await getDoc(doc(db, "answers", testId));
+    if (snap.exists()) {
+      $("t-answer-text").value = snap.data().text || "";
+      $("t-answer-img").value = snap.data().image || "";
+    }
+  } catch (err) {
+    console.error(err);
+  }
+
+  $("test-btn").textContent = "更新する";
+  $("test-cancel-edit").classList.remove("hidden");
+  $("tab-tests").scrollIntoView({ behavior: "smooth", block: "start" });
+  $("t-title").focus({ preventScroll: true });
+}
+
+$("add-file-row").addEventListener("click", () => addFileRow());
+
+$("file-rows").addEventListener("click", (e) => {
+  if (e.target.closest("[data-del-row]")) {
+    e.target.closest(".file-row").remove();
+    updateAddFileBtn();
+  }
+});
+
+$("test-cancel-edit").addEventListener("click", resetTestForm);
 
 $("test-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -99,52 +207,76 @@ $("test-form").addEventListener("submit", async (e) => {
   const deadline = $("t-deadline").value;
   const maxScore = Number($("t-max").value) || null;
   const answerMethod = $("t-method").value.trim();
-  const fileLink = $("t-link").value.trim();
+  const answerText = $("t-answer-text").value.trim();
+  const answerImage = $("t-answer-img").value.trim();
   const published = $("t-publish").checked;
 
   if (!title || !subject || !description) {
     showError("test-error", "タイトル・科目・説明を入力してください。");
     return;
   }
-  if (fileLink && !/^https?:\/\/\S+$/.test(fileLink)) {
-    showError("test-error", "共有リンクのURLの形式が正しくありません。");
+  if (answerImage && !/^https?:\/\/\S+$/.test(answerImage)) {
+    showError("test-error", "模範解答の画像URLの形式が正しくありません。");
     return;
   }
 
+  let files;
+  try {
+    files = collectFiles();
+  } catch (err) {
+    showError("test-error", err.message);
+    return;
+  }
+
+  const editing = !!editingTestId;
   const btn = $("test-btn");
   btn.disabled = true;
-  btn.textContent = "作成中…";
+  btn.textContent = editing ? "更新中…" : "作成中…";
 
   try {
-    await addDoc(collection(db, "tests"), {
+    const data = {
       title, subject, description,
       deadline: deadline || "",
       maxScore,
       answerMethod,
-      fileUrl: fileLink ? toDownloadUrl(fileLink) : "",
-      fileOriginal: fileLink,
+      files,
       status: published ? "published" : "draft",
-      createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
 
-    $("test-form").reset();
-    $("t-max").value = "100";
-    $("t-publish").checked = true;
-    toast(published ? "テストを公開しました" : "テストを下書き保存しました");
+    let testId;
+    if (editing) {
+      testId = editingTestId;
+      await updateDoc(doc(db, "tests", testId), data);
+    } else {
+      const newRef = doc(collection(db, "tests"));
+      await setDoc(newRef, { ...data, createdAt: serverTimestamp() });
+      testId = newRef.id;
+    }
+
+    await saveAnswers(testId, answerText, answerImage);
+
+    toast(editing ? "テストを更新しました" : published ? "テストを公開しました" : "テストを下書き保存しました");
+    resetTestForm();
     await loadTests();
   } catch (err) {
     console.error(err);
-    showError("test-error", "作成に失敗しました: " + (err.message || err));
+    showError("test-error", (editing ? "更新" : "作成") + "に失敗しました: " + (err.message || err));
   } finally {
     btn.disabled = false;
-    btn.textContent = "テストを作成";
+    btn.textContent = editing ? "更新する" : "テストを作成";
   }
 });
 
 $("test-list").addEventListener("click", async (e) => {
+  const editBtn = e.target.closest("[data-edit]");
   const toggleBtn = e.target.closest("[data-toggle]");
   const delBtn = e.target.closest("[data-del]");
+
+  if (editBtn) {
+    await startEdit(editBtn.dataset.edit);
+    return;
+  }
 
   if (toggleBtn) {
     const t = tests.find((x) => x.id === toggleBtn.dataset.toggle);
@@ -285,6 +417,23 @@ $("app-list").addEventListener("click", async (e) => {
 
 /* ================= 採点管理 ================= */
 
+let gradingCsv = null; // CSV書き出し用の直近データ
+
+/** CSVをBOM付きでダウンロード（Excel対応） */
+function downloadCsv(filename, rows) {
+  const esc2 = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const csv = rows.map((r) => r.map(esc2).join(",")).join("\r\n");
+  const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function fillGradingSelect() {
   const select = $("grading-test");
   const current = select.value;
@@ -302,6 +451,8 @@ async function loadGrading() {
 
   if (!testId) {
     box.innerHTML = `<div class="empty">テストを選択すると、申込者の一覧が表示されます。</div>`;
+    gradingCsv = null;
+    $("export-csv").disabled = true;
     return;
   }
 
@@ -331,6 +482,8 @@ async function loadGrading() {
 
   if (!apps.length) {
     box.innerHTML = `<div class="empty">このテストへの申込はまだありません。</div>`;
+    gradingCsv = null;
+    $("export-csv").disabled = true;
     return;
   }
 
@@ -372,7 +525,38 @@ async function loadGrading() {
         <tbody>${rows}</tbody>
       </table>
     </div>`;
+
+  // CSV書き出し用データを保持
+  gradingCsv = {
+    test,
+    rows: apps.map((a) => {
+      const s = scores[a.uid];
+      return [
+        a.name || "",
+        a.school || "",
+        a.grade || "",
+        a.email || "",
+        STATUS[a.status]?.[1] || a.status || "",
+        a.downloadStatus === "downloaded" ? "DL済み" : "未",
+        (photosByUid[a.uid] || []).length,
+        s && typeof s.score === "number" ? s.score : "",
+        s?.comment || "",
+        s && s.gradedAt ? fmtDateTime(s.gradedAt) : "未採点",
+      ];
+    }),
+  };
+  $("export-csv").disabled = false;
 }
+
+$("export-csv").addEventListener("click", () => {
+  if (!gradingCsv) return;
+  const t = gradingCsv.test;
+  downloadCsv(`採点結果_${(t && (t.title || t.subject)) || "test"}.csv`, [
+    ["氏名", "学校", "学年", "メール", "申込状態", "ファイル", "提出写真枚数", "得点", "コメント", "採点日"],
+    ...gradingCsv.rows,
+  ]);
+  toast("CSVを書き出しました");
+});
 
 $("grading-test").addEventListener("change", loadGrading);
 
@@ -474,6 +658,8 @@ document.querySelectorAll(".tab").forEach((tab) => {
   $("gate").classList.add("hidden");
   $("admin-app").classList.remove("hidden");
   $("admin-user").textContent = `ログイン中: ${user.email}`;
+
+  addFileRow(); // ファイル欄の初期行
 
   try {
     await loadTests();

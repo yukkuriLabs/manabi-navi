@@ -34,6 +34,74 @@ async function loadTest(testId, cache) {
   return cache[testId];
 }
 
+/** テストのファイル一覧（Driveリンク） */
+function fileListHtml(t) {
+  if (!t) return "";
+  const files =
+    t.files && t.files.length
+      ? t.files
+      : t.fileUrl
+        ? [{ label: "テストファイル", url: t.fileOriginal || t.fileUrl }]
+        : [];
+  if (!files.length) return "";
+  return `
+    <ul class="file-list">
+      ${files
+        .map(
+          (f) =>
+            `<li><a href="${esc(f.url)}" target="_blank" rel="noopener">📄 ${esc(f.label)}</a></li>`
+        )
+        .join("")}
+    </ul>`;
+}
+
+/** Driveのリンクを画像表示用URLに変換 */
+function driveImageUrl(url) {
+  const s = String(url || "");
+  const m = s.match(/\/d\/([-\w]{20,})/) || s.match(/[?&]id=([-\w]{20,})/);
+  return m ? `https://lh3.googleusercontent.com/d/${m[1]}` : s;
+}
+
+/** 模範解答のモーダル（採点完了後のみ閲覧可能） */
+function showAnswer(testTitle, text, imageUrl) {
+  let modal = document.getElementById("answer-modal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "answer-modal";
+    modal.className = "modal";
+    modal.innerHTML = `
+      <div class="modal-card">
+        <div class="row" style="justify-content:space-between">
+          <h3 id="answer-modal-title" style="margin:0;font-size:17px"></h3>
+          <button type="button" class="btn btn-sm btn-outline" id="answer-modal-close">閉じる</button>
+        </div>
+        <div id="answer-modal-body" style="margin-top:12px"></div>
+      </div>`;
+    document.body.appendChild(modal);
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal || e.target.closest("#answer-modal-close")) {
+        modal.classList.remove("show");
+      }
+    });
+  }
+
+  document.getElementById("answer-modal-title").textContent = `答え: ${testTitle || ""}`;
+  document.getElementById("answer-modal-body").innerHTML = `
+    ${
+      text
+        ? `<p class="desc">${esc(text)}</p>`
+        : `<p class="muted">模範解答（テキスト）は登録されていません。</p>`
+    }
+    ${
+      imageUrl
+        ? `<p><a class="btn btn-outline" href="${esc(imageUrl)}" target="_blank" rel="noopener">解答画像をタブで開く</a></p>
+           <img class="answer-img" src="${esc(driveImageUrl(imageUrl))}" alt="模範解答"
+                onerror="this.style.display='none'">`
+        : ""
+    }`;
+  modal.classList.add("show");
+}
+
 /** 解答写真の提出フォーム（承認済みのテストに表示） */
 function submitBox(app, test, submissions) {
   const photos = submissions.filter((s) => s.testId === app.testId);
@@ -101,19 +169,21 @@ function renderApps(apps, testMap, submissions) {
         action = `<div class="alert alert-error">この申込は見送りとなりました。ご不明な点は
           <a href="mailto:${esc(SITE.contactEmail)}">${esc(SITE.contactEmail)}</a> までお問い合わせください。</div>`;
       } else if (a.status === "approved") {
-        if (a.downloadStatus === "downloaded") {
+        const hasFiles = !!(t && ((t.files && t.files.length) || t.fileUrl));
+        if (!hasFiles) {
+          action = `<div class="alert alert-warn">承認済みです。問題用紙・解答用紙の公開を管理者が準備中です。</div>`;
+        } else if (a.downloadStatus === "downloaded") {
           const method = t && t.answerMethod
             ? esc(t.answerMethod)
             : "管理者から指定された方法に従ってください。";
           action = `
-            <div class="alert alert-success">ダウンロード済みです（1回限り）。</div>
+            <div class="alert alert-success">問題用紙・解答用紙を表示できます（1回限り）。</div>
+            ${fileListHtml(t)}
             <p style="margin:10px 0 0"><strong>解答の提出方法:</strong> ${method}</p>`;
-        } else if (!t || !t.fileUrl) {
-          action = `<div class="alert alert-warn">承認済みです。テストファイルの公開を管理者が準備中です。</div>`;
         } else {
           action = `
-            <button class="btn btn-primary" data-dl="${esc(a.id)}" type="button">テストをダウンロード（1回のみ）</button>
-            <p class="hint" style="margin:8px 0 0">クリックすると Google Drive が新しいタブで開きます。ダウンロードは1回だけ可能です。</p>
+            <button class="btn btn-primary" data-dl="${esc(a.id)}" type="button">問題用紙・解答用紙を見る（1回のみ）</button>
+            <p class="hint" style="margin:8px 0 0">最初の1回でファイル一覧が表示されます。</p>
             <div id="dl-error-${esc(a.id)}" class="alert alert-error hidden" style="margin-top:10px"></div>`;
         }
       }
@@ -160,6 +230,11 @@ function renderScores(scores, testMap) {
         <tr>
           <td>${esc(title)}${subject ? `<br><span class="badge badge-subject">${esc(subject)}</span>` : ""}</td>
           <td>${score}</td>
+          <td>${
+            typeof s.score === "number" && s.testId
+              ? `<button class="btn btn-sm btn-outline" data-answer="${esc(s.testId)}" type="button">答えを見る</button>`
+              : "—"
+          }</td>
           <td>${esc(s.comment || "—")}</td>
           <td>${fmtDateTime(s.gradedAt)}</td>
         </tr>`;
@@ -170,7 +245,7 @@ function renderScores(scores, testMap) {
     <div class="table-wrap">
       <table>
         <thead>
-          <tr><th>テスト</th><th>得点</th><th>コメント</th><th>採点日</th></tr>
+          <tr><th>テスト</th><th>得点</th><th>答え</th><th>コメント</th><th>採点日</th></tr>
         </thead>
         <tbody>${rows}</tbody>
       </table>
@@ -193,28 +268,20 @@ async function doDownload(app, test) {
 
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "開いています…";
+    btn.textContent = "処理中…";
   }
 
   try {
-    // Google Driveの共有リンクを新しいタブで開く
-    const link = document.createElement("a");
-    link.href = test.fileUrl;
-    link.target = "_blank";
-    link.rel = "noopener";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-
+    // 最初の1回でファイル一覧の表示を解放する
     await updateDoc(doc(db, "applications", app.id), {
       downloadStatus: "downloaded",
       downloadedAt: serverTimestamp(),
     });
-    toast("ダウンロードを開始しました");
-    setTimeout(() => location.reload(), 1200);
+    toast("問題用紙・解答用紙を表示します");
+    setTimeout(() => location.reload(), 600);
   } catch (err) {
     console.error(err);
-    fail("ダウンロードに失敗しました。時間をおいて再度試すか、管理者にお問い合わせください。");
+    fail("処理に失敗しました。時間をおいて再度試すか、管理者にお問い合わせください。");
   }
 }
 
@@ -366,6 +433,30 @@ async function main() {
       status.textContent = files
         ? `${files}枚選択中（提出済み ${count}/${MAX_PHOTOS_PER_TEST}枚）`
         : "";
+    }
+  });
+  // 採点結果の「答えを見る」（採点完了後のみ公開）
+  $("score-list").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-answer]");
+    if (!btn) return;
+    const testId = btn.dataset.answer;
+    btn.disabled = true;
+    try {
+      const snap = await getDoc(doc(db, "answers", testId));
+      if (!snap.exists()) {
+        toast("このテストの模範解答はまだ公開されていません");
+        return;
+      }
+      const data = snap.data();
+      const score = scores.find((s) => s.testId === testId);
+      const title =
+        (score && score.testTitle) || (testMap[testId] ? testMap[testId].title : "");
+      showAnswer(title, data.text || "", data.image || "");
+    } catch (err) {
+      console.error(err);
+      toast("答えを取得できませんでした（採点完了後に公開されます）");
+    } finally {
+      btn.disabled = false;
     }
   });
 }

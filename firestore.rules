@@ -56,5 +56,14 @@ service cloud.firestore {
         || (request.auth != null && resource.data.uid == request.auth.uid);
       allow update: if isAdmin();
     }
+
+    // 模範解答: 管理者のみ読み書き。生徒は「自分の採点が完了している場合」だけ閲覧
+    match /answers/{testId} {
+      allow read: if isAdmin() || (
+        request.auth != null &&
+        exists(/databases/$(database)/documents/scores/$(testId + '_' + request.auth.uid))
+      );
+      allow write: if isAdmin();
+    }
   }
 }
