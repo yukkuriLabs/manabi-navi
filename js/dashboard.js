@@ -1,12 +1,16 @@
 // マイページ: 申込状況・テストダウンロード・採点結果
 import {
-  db, isConfigured, requireLogin, esc, fmtDate, fmtDateTime, toast, SITE,
+  db, isConfigured, requireLogin, esc, fmtDate, fmtDateTime, toast, SITE, openLightbox,
 } from "./app.js";
 import {
-  collection, query, where, getDocs, doc, getDoc, updateDoc, serverTimestamp,
+  collection, query, where, getDocs, doc, getDoc, updateDoc, addDoc, deleteDoc,
+  serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { compressImage, MAX_PHOTOS_PER_TEST } from "./photo.js";
 
 const $ = (id) => document.getElementById(id);
+
+let currentUser = null;
 
 const STATUS = {
   pending: ["badge-pending", "承認待ち"],
@@ -30,7 +34,51 @@ async function loadTest(testId, cache) {
   return cache[testId];
 }
 
-function renderApps(apps, testMap) {
+/** 解答写真の提出フォーム（承認済みのテストに表示） */
+function submitBox(app, test, submissions) {
+  const photos = submissions.filter((s) => s.testId === app.testId);
+  const thumbs = photos
+    .map(
+      (p, i) => `
+      <span class="thumb-wrap">
+        <img class="thumb" src="${p.image}" alt="解答写真${i + 1}" data-view>
+        <button type="button" class="thumb-del" data-unsub="${esc(p.id)}" title="取り消す">×</button>
+      </span>`
+    )
+    .join("");
+
+  const methodShown = app.downloadStatus === "downloaded";
+  return `
+    <div class="submit-box">
+      <strong>📝 解答写真の提出</strong>
+      <p class="rule-note">📷 ${esc(SITE.photoRule)}</p>
+      ${
+        photos.length
+          ? `<div class="thumbs">${thumbs}</div>
+             <p class="hint">提出済み ${photos.length}/${MAX_PHOTOS_PER_TEST}枚（×で取り消し・タップで拡大）</p>`
+          : `<p class="hint">写真を選んで「写真を提出する」を押してください（最大${MAX_PHOTOS_PER_TEST}枚）。</p>`
+      }
+      ${
+        photos.length < MAX_PHOTOS_PER_TEST
+          ? `
+        <div class="row" style="margin-top:8px">
+          <input type="file" accept="image/*" multiple data-photo-input="${esc(app.id)}">
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button class="btn btn-primary btn-sm" type="button" data-submit-photo="${esc(app.id)}" disabled>写真を提出する</button>
+          <span class="hint" data-photo-status="${esc(app.id)}"></span>
+        </div>`
+          : ""
+      }
+      ${
+        !methodShown && test && test.answerMethod
+          ? `<p class="hint" style="margin-top:8px"><strong>解答の提出方法:</strong> ${esc(test.answerMethod)}</p>`
+          : ""
+      }
+    </div>`;
+}
+
+function renderApps(apps, testMap, submissions) {
   const list = $("app-list");
   if (!apps.length) {
     list.innerHTML = `<div class="empty">申込中のテストはありません。<a href="index.html#tests">公開中のテストを見る</a></div>`;
@@ -84,6 +132,7 @@ function renderApps(apps, testMap) {
             ${statusBadge(a.status)}
           </div>
           <div style="margin-top:14px">${action}</div>
+          ${a.status === "approved" ? submitBox(a, t, submissions) : ""}
         </div>`;
     })
     .join("");
@@ -169,6 +218,59 @@ async function doDownload(app, test) {
   }
 }
 
+/** 選択した写真を圧縮してFirestoreに保存 */
+async function uploadPhotos(appId, apps, submissions) {
+  const app = apps.find((a) => a.id === appId);
+  if (!app || !currentUser) return;
+
+  const input = document.querySelector(`[data-photo-input="${appId}"]`);
+  const btn = document.querySelector(`[data-submit-photo="${appId}"]`);
+  const status = document.querySelector(`[data-photo-status="${appId}"]`);
+  const files = input ? Array.from(input.files || []) : [];
+
+  if (!files.length) {
+    toast("写真を選択してください");
+    return;
+  }
+
+  const existing = submissions.filter((s) => s.testId === app.testId).length;
+  if (existing + files.length > MAX_PHOTOS_PER_TEST) {
+    toast(`提出できる写真は最大${MAX_PHOTOS_PER_TEST}枚です`);
+    return;
+  }
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "処理中…";
+  }
+
+  try {
+    for (let i = 0; i < files.length; i++) {
+      if (status) status.textContent = `写真を送信しています… (${i + 1}/${files.length})`;
+      const { dataUrl, width, height } = await compressImage(files[i]);
+      await addDoc(collection(db, "submissions"), {
+        testId: app.testId,
+        uid: currentUser.uid,
+        applicationId: appId,
+        image: dataUrl,
+        width,
+        height,
+        createdAt: serverTimestamp(),
+      });
+    }
+    toast("写真を提出しました");
+    setTimeout(() => location.reload(), 700);
+  } catch (err) {
+    console.error(err);
+    toast("提出に失敗しました: " + (err.message || err));
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "写真を提出する";
+    }
+    if (status) status.textContent = "";
+  }
+}
+
 async function main() {
   if (!isConfigured) {
     $("app-list").innerHTML = `<div class="empty">Firebaseが未設定のため、読み込めません。READMEのセットアップ手順をご確認ください。</div>`;
@@ -182,32 +284,89 @@ async function main() {
   } catch {
     return; // リダイレクト中
   }
+  currentUser = user;
 
   $("user-email").textContent = `ログイン中: ${user.email}`;
 
-  const [appSnap, scoreSnap] = await Promise.all([
+  const [appSnap, scoreSnap, subSnap] = await Promise.all([
     getDocs(query(collection(db, "applications"), where("uid", "==", user.uid))),
     getDocs(query(collection(db, "scores"), where("uid", "==", user.uid))),
+    getDocs(query(collection(db, "submissions"), where("uid", "==", user.uid))),
   ]);
 
   const apps = appSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
   const scores = scoreSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const submissions = subSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
 
   const testMap = {};
   await Promise.all(
-    [...new Set([...apps.map((a) => a.testId), ...scores.map((s) => s.testId)])].map((id) =>
-      loadTest(id, testMap)
-    )
+    [
+      ...new Set([
+        ...apps.map((a) => a.testId),
+        ...scores.map((s) => s.testId),
+        ...submissions.map((s) => s.testId),
+      ]),
+    ].map((id) => loadTest(id, testMap))
   );
 
-  renderApps(apps, testMap);
+  renderApps(apps, testMap, submissions);
   renderScores(scores, testMap);
 
-  $("app-list").addEventListener("click", (e) => {
-    const btn = e.target.closest("[data-dl]");
-    if (!btn) return;
-    const app = apps.find((a) => a.id === btn.dataset.dl);
-    if (app && testMap[app.testId]) doDownload(app, testMap[app.testId]);
+  const list = $("app-list");
+
+  list.addEventListener("click", async (e) => {
+    // 写真の拡大表示
+    const view = e.target.closest("[data-view]");
+    if (view) {
+      openLightbox(view.src);
+      return;
+    }
+
+    // 提出写真の取り消し
+    const unsub = e.target.closest("[data-unsub]");
+    if (unsub) {
+      if (!confirm("この写真を取り消しますか？")) return;
+      try {
+        await deleteDoc(doc(db, "submissions", unsub.dataset.unsub));
+        toast("取り消しました");
+        location.reload();
+      } catch (err) {
+        console.error(err);
+        toast("取り消しに失敗しました");
+      }
+      return;
+    }
+
+    // 写真の提出
+    const submit = e.target.closest("[data-submit-photo]");
+    if (submit) {
+      await uploadPhotos(submit.dataset.submitPhoto, apps, submissions);
+      return;
+    }
+
+    // テストのダウンロード
+    const dl = e.target.closest("[data-dl]");
+    if (dl) {
+      const app = apps.find((a) => a.id === dl.dataset.dl);
+      if (app && testMap[app.testId]) doDownload(app, testMap[app.testId]);
+    }
+  });
+
+  list.addEventListener("change", (e) => {
+    const input = e.target.closest("[data-photo-input]");
+    if (!input) return;
+    const appId = input.dataset.photoInput;
+    const btn = list.querySelector(`[data-submit-photo="${appId}"]`);
+    const status = list.querySelector(`[data-photo-status="${appId}"]`);
+    const app = apps.find((a) => a.id === appId);
+    const count = submissions.filter((s) => s.testId === (app ? app.testId : "")).length;
+    const files = input.files ? input.files.length : 0;
+    if (btn) btn.disabled = files === 0;
+    if (status) {
+      status.textContent = files
+        ? `${files}枚選択中（提出済み ${count}/${MAX_PHOTOS_PER_TEST}枚）`
+        : "";
+    }
   });
 }
 

@@ -9,7 +9,10 @@ export const SITE = {
   contactEmail: "zumiyuuch@gmail.com",
 
   // 管理者（Adminページ）のログインメールアドレス
-  // ※ firestore.rules / storage.rules の isAdmin の
-  //    メールアドレスと必ず同じにしてください。
+  // ※ firestore.rules の isAdmin のメールアドレスと必ず同じにしてください。
   adminEmail: "zumiyuuch@gmail.com",
+
+  // 解答写真の撮影ルール（マイページの提出フォームに表示されます）
+  photoRule:
+    "答え用紙の端にある■（左上・右上・左下・右下の四隅）がすべて写るように撮影し、できるだけ平行（真上から）に撮ってください。",
 };

@@ -1,6 +1,6 @@
 // 管理ページ: テスト作成・申込承認・採点アップロード
 import {
-  db, isConfigured, requireAdmin, esc, fmtDate, fmtDateTime, toast,
+  db, isConfigured, requireAdmin, esc, fmtDate, fmtDateTime, toast, openLightbox,
 } from "./app.js";
 import {
   collection, doc, addDoc, setDoc, updateDoc, deleteDoc,
@@ -29,6 +29,17 @@ const STATUS = {
 function statusBadge(status) {
   const [cls, label] = STATUS[status] || ["badge-draft", status || "—"];
   return `<span class="badge ${cls}">${label}</span>`;
+}
+
+/** 提出写真のサムネイル（クリックで拡大） */
+function photoThumbs(photos) {
+  if (!photos || !photos.length) return `<span class="muted">—</span>`;
+  return photos
+    .map(
+      (p) =>
+        `<img class="thumb" style="width:44px;height:44px" src="${p.image}" alt="提出写真" data-view-img>`
+    )
+    .join(" ");
 }
 
 function showError(id, message) {
@@ -295,9 +306,10 @@ async function loadGrading() {
   }
 
   const test = tests.find((t) => t.id === testId);
-  const [appSnap, scoreSnap] = await Promise.all([
+  const [appSnap, scoreSnap, subSnap] = await Promise.all([
     getDocs(query(collection(db, "applications"), where("testId", "==", testId))),
     getDocs(query(collection(db, "scores"), where("testId", "==", testId))),
+    getDocs(query(collection(db, "submissions"), where("testId", "==", testId))),
   ]);
 
   const apps = appSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -307,6 +319,15 @@ async function loadGrading() {
     const s = { id: d.id, ...d.data() };
     scores[s.uid] = s;
   });
+
+  const photosByUid = {};
+  subSnap.docs.forEach((d) => {
+    const s = { id: d.id, ...d.data() };
+    (photosByUid[s.uid] = photosByUid[s.uid] || []).push(s);
+  });
+  Object.values(photosByUid).forEach((list) =>
+    list.sort((a, b) => (a.createdAt?.seconds || 0) - (b.createdAt?.seconds || 0))
+  );
 
   if (!apps.length) {
     box.innerHTML = `<div class="empty">このテストへの申込はまだありません。</div>`;
@@ -325,6 +346,7 @@ async function loadGrading() {
             <span class="muted">${esc(a.school || "")} ${esc(a.grade || "")}</span>
           </td>
           <td>${statusBadge(a.status)}${a.downloadStatus === "downloaded" ? ` <span class="badge badge-downloaded">DL済み</span>` : ""}</td>
+          <td>${photoThumbs(photosByUid[a.uid])}</td>
           <td>
             <input class="input-sm" type="number" min="0" step="1" data-score
               value="${graded ? s.score : ""}" placeholder="/${max}">
@@ -337,13 +359,14 @@ async function loadGrading() {
     })
     .join("");
 
+  const totalPhotos = Object.values(photosByUid).reduce((n, list) => n + list.length, 0);
   box.innerHTML = `
-    <p class="muted" style="margin-top:0">「${esc(test ? test.title : "")}」の申込者 ${apps.length}件 ／ 最大 ${max}点</p>
+    <p class="muted" style="margin-top:0">「${esc(test ? test.title : "")}」の申込者 ${apps.length}件 ／ 最大 ${max}点 ／ 提出写真 ${totalPhotos}枚（クリックで拡大）</p>
     <div class="table-wrap">
       <table>
         <thead>
           <tr>
-            <th>申込者</th><th>状態</th><th>得点</th><th>コメント</th><th>採点日</th><th></th>
+            <th>申込者</th><th>状態</th><th>提出写真</th><th>得点</th><th>コメント</th><th>採点日</th><th></th>
           </tr>
         </thead>
         <tbody>${rows}</tbody>
@@ -354,6 +377,13 @@ async function loadGrading() {
 $("grading-test").addEventListener("change", loadGrading);
 
 $("grading-body").addEventListener("click", async (e) => {
+  // 提出写真の拡大表示
+  const img = e.target.closest("[data-view-img]");
+  if (img) {
+    openLightbox(img.src);
+    return;
+  }
+
   const btn = e.target.closest("[data-save]");
   if (!btn) return;
 

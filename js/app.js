@@ -114,6 +114,20 @@ export function toast(message) {
   setTimeout(() => el.remove(), 3200);
 }
 
+/** 画像を拡大表示（画面クリックで閉じる） */
+export function openLightbox(src) {
+  let box = document.getElementById("lightbox");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "lightbox";
+    box.innerHTML = `<img alt="提出写真"><span>クリックして閉じる</span>`;
+    box.addEventListener("click", () => box.classList.remove("show"));
+    document.body.appendChild(box);
+  }
+  box.querySelector("img").src = src;
+  box.classList.add("show");
+}
+
 /** ヘッダー（サイト名・連絡先・ログイン状態）の初期化 */
 function initCommon() {
   document.querySelectorAll(".site-name").forEach((el) => {

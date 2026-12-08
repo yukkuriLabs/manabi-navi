@@ -42,5 +42,19 @@ service cloud.firestore {
         || (request.auth != null && resource.data.uid == request.auth.uid);
       allow write: if isAdmin();
     }
+
+    // 解答写真の提出: 本人が作成・閲覧・取り消し、管理者は閲覧・削除
+    match /submissions/{submissionId} {
+      allow create: if request.auth != null
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.testId is string
+        && request.resource.data.image is string
+        && request.resource.data.image.size() < 950000;
+      allow read: if isAdmin()
+        || (request.auth != null && resource.data.uid == request.auth.uid);
+      allow delete: if isAdmin()
+        || (request.auth != null && resource.data.uid == request.auth.uid);
+      allow update: if isAdmin();
+    }
   }
 }

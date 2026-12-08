@@ -322,6 +322,68 @@ td .input-sm { min-width: 90px; padding: 6px 8px; font-size: 14px; }
   box-shadow: var(--shadow);
 }
 
+/* ===== 解答写真の提出 ===== */
+.submit-box {
+  margin-top: 14px;
+  border-top: 1px dashed var(--line);
+  padding-top: 12px;
+}
+.rule-note {
+  background: var(--amber-bg);
+  border: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 13px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  margin: 8px 0;
+}
+.thumbs { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+.thumb-wrap { position: relative; display: inline-block; line-height: 0; }
+.thumb {
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  cursor: zoom-in;
+  display: block;
+}
+.thumb-del {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: none;
+  background: var(--red);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+}
+#lightbox {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, .92);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 12px;
+  z-index: 200;
+  cursor: zoom-out;
+}
+#lightbox.show { display: flex; }
+#lightbox img {
+  max-width: 92vw;
+  max-height: 84vh;
+  border-radius: 8px;
+  background: #fff;
+}
+#lightbox span { color: #cbd5e1; font-size: 13px; }
+
 /* ===== レスポンシブ ===== */
 @media (max-width: 640px) {
   .nav { order: 3; width: 100%; margin-left: 0; }
